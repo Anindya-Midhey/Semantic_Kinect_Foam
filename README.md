@@ -104,7 +104,7 @@ Open <http://127.0.0.1:8765> in your browser. You can move around the room and s
 
 ### Extract, remove, or repair an object
 
-Set `OBJECT_ID` to the ID you selected. The commands below use `14` as an example.
+Set `OBJECT_ID` to the ID you selected.
 
 ~~~bash
 OBJECT_ID=14
