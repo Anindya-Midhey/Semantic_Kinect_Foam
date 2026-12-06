@@ -1,0 +1,49 @@
+activation_scale: 1.0
+application_mode: remove
+attributes_lr_final: 0.0005
+attributes_lr_init: 0.005
+chpt_iter: full
+classifier_lr: 0.005
+config: configs/room_fixed.yaml
+data_path: /home/tamalmj/workspace/TERM_PROJECTS/stu1/semanticfoam_fixed/data
+dataset: colmap
+debug: false
+densify_factor: 1.15
+densify_from: 2000
+densify_until: 11000
+density_lr_final: 0.01
+density_lr_init: 0.1
+device: cuda
+downsample: [2, 2]
+downsample_iterations: [0, 30000]
+experiment_name: room_fixed
+final_points: 2000000
+freeze_points: 18000
+identity_dim: 16
+import_asset_path: output/garden_ce/objects/cherry_blossom_tree_class[1, 9, 21].pt
+import_debug: false
+import_rotation: [0, 0, 0]
+import_scale: 1.0
+import_translation: [0.0, 0.0, 0.0]
+init_points: 131072
+input_dim: 16
+iterations: 20000
+num_classes: 256
+patch_based: false
+points_lr_final: 5.0e-06
+points_lr_init: 0.0002
+quantile_weight: 0.0001
+radiance_batch_size: 900000
+save_every: 5000
+scene: ''
+segmentation_batch_size: 900000
+segmentation_loss_weight: 1.0
+sh_degree: 3
+sh_factor: 0.02
+target_class: [22]
+tv_lambda: 300.0
+unfreeze_seg_iter: 0
+use_TV: true
+video_target_class: [-1]
+viewer: false
+white_background: true

@@ -1,0 +1,8 @@
+{
+  "run": "../output/room_fixed",
+  "views": 173,
+  "direct_acc": 0.7678445707170162,
+  "direct_mIoU": 0.3447779841720271,
+  "mapped_acc": 0.7683386927870341,
+  "mapped_mIoU": 0.34494375478188427
+}

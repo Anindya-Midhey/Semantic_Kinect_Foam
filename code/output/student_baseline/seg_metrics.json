@@ -1,0 +1,8 @@
+{
+  "run": "../output/student_baseline",
+  "views": 173,
+  "direct_acc": 0.27274855401447506,
+  "direct_mIoU": 0.005766868131488874,
+  "mapped_acc": 0.33045295882954173,
+  "mapped_mIoU": 0.008753874122922571
+}

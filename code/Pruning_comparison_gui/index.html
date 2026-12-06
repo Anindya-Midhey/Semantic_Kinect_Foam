@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FoamViz | Pruning comparison</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #111519;
+      --surface: #1a2025;
+      --border: #343e46;
+      --text: #edf2f4;
+      --muted: #a9b7bf;
+      --accent: #9ee0c9;
+      --warm: #f2c6a1;
+    }
+    * { box-sizing: border-box; }
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font: 14px/1.4 system-ui, sans-serif;
+    }
+    header, .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+      padding: 11px 16px;
+    }
+    header { border-bottom: 1px solid var(--border); }
+    header h1 { font-size: 19px; letter-spacing: -.035em; margin: 0; }
+    header button { margin-right: 4px; }
+    .run { color: var(--muted); }
+    .spacer { flex: 1; }
+    button, select {
+      min-height: 32px;
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      color: inherit;
+      background: var(--surface);
+      font: inherit;
+    }
+    button:not(:disabled), select { cursor: pointer; }
+    button:hover:not(:disabled), select:hover { border-color: var(--muted); }
+    button[aria-pressed="true"] {
+      color: var(--accent);
+      background: #223731;
+      border-color: #6b9d8b;
+    }
+    #remove-object { font-family: ui-monospace, monospace; }
+    #viewport {
+      position: relative;
+      flex: 1 1 0;
+      min-height: 240px;
+      background: #080b0d;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+    #viewport.dragging { cursor: grabbing; }
+    #frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+    .labels {
+      position: absolute;
+      inset: 12px 0 auto;
+      display: grid;
+      grid-template-columns: 1fr;
+      pointer-events: none;
+    }
+    .labels span {
+      justify-self: start;
+      margin-inline: 12px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--accent);
+      background: #151b20ed;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .labels .removed { display: none; color: var(--warm); }
+    #viewport[data-compare="true"] .labels { grid-template-columns: 1fr 1fr; }
+    #viewport[data-compare="true"] .removed { display: inline-block; }
+    #viewport[data-compare="true"]::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 50%;
+      width: 1px;
+      background: var(--border);
+      pointer-events: none;
+    }
+    #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+    #loading[hidden] { display: none; }
+    #notice {
+      position: absolute;
+      inset: auto auto 12px 12px;
+      padding: 5px 8px;
+      background: #151b20ed;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    footer { border-top: 1px solid var(--border); }
+    .drag-controls, label { display: inline-flex; align-items: center; gap: 6px; }
+    label, .help { color: var(--muted); font-size: 12px; }
+    input[type="range"] { accent-color: var(--accent); width: 105px; }
+    #capture-name { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bottom {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px 16px;
+      padding: 0 16px 11px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #status[data-error="true"] { color: var(--warm); }
+    kbd { color: var(--text); font: inherit; }
+    @media (max-width: 540px) {
+      header, .controls { padding-inline: 10px; gap: 8px; }
+      .run { font-size: 12px; }
+      .labels span { margin-inline: 6px; }
+      input[type="range"] { width: 75px; }
+      .bottom { padding-inline: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FoamViz</h1>
+    <button id="remove-object" type="button" aria-pressed="false" disabled>remove_object</button>
+    <strong id="object"></strong>
+    <span class="run" id="run"></span>
+    <span class="spacer"></span>
+    <label>Render resolution
+      <select id="resolution">
+        <option value="960">960 × 540</option>
+        <option value="1920">1920 × 1080</option>
+      </select>
+    </label>
+  </header>
+
+  <main id="viewport" aria-label="Interactive 3D scene">
+    <img id="frame" alt="">
+    <div class="labels" aria-hidden="true">
+      <span>After pruning</span>
+      <span class="removed">After removal · before pruning</span>
+    </div>
+    <div id="loading">Loading the scene…</div>
+    <span id="notice" role="status" hidden></span>
+  </main>
+
+  <footer>
+    <div class="controls">
+      <div class="drag-controls" aria-label="Drag mode" role="group">
+        <button type="button" data-drag="orbit" aria-pressed="true">Orbit</button>
+        <button type="button" data-drag="pan" aria-pressed="false">Pan</button>
+      </div>
+      <label>Capture view <input id="capture" type="range" min="0" max="0" value="0" disabled>
+        <output id="capture-name" for="capture"></output>
+      </label>
+      <button type="button" id="reset" disabled>Reset view</button>
+      <label>Near clip <input id="near" type="range" min="0" max="100" value="0">
+        <output id="near-value" for="near">Off</output>
+      </label>
+    </div>
+    <div class="bottom">
+      <span class="help">Right-drag or Shift-drag to pan · Scroll or pinch to zoom · Double-click to set pivot · <kbd>WASD</kbd> / <kbd>QE</kbd> to fly</span>
+      <span id="status" role="status"></span>
+    </div>
+  </footer>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const view = $("viewport"), image = $("frame"), status = $("status");
+    const add = (a, b) => a.map((v, i) => v + b[i]);
+    const sub = (a, b) => a.map((v, i) => v - b[i]);
+    const scale = (a, s) => a.map(v => v * s);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const length = a => Math.hypot(...a);
+    const unit = a => scale(a, 1 / (length(a) || 1));
+    const rotate = (v, axis, angle) => add(
+      add(scale(v, Math.cos(angle)), scale(cross(axis, v), Math.sin(angle))),
+      scale(axis, dot(axis, v) * (1 - Math.cos(angle)))
+    );
+
+    let info, pos, target, up;
+    let near = 0, compare = false, dragMode = "orbit";
+    let dirty = false, inFlight = false, sharpened = false, lastChange = 0, poseVersion = 0;
+    let displayed, imageUrl, noticeTimer;
+    const previewWidth = 480;
+
+    function changed(cameraMoved = true) {
+      if (cameraMoved) poseVersion++;
+      dirty = true;
+      sharpened = false;
+      lastChange = performance.now();
+    }
+
+    async function post(path, data) {
+      const response = await fetch(`api/${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response;
+    }
+
+    async function requestFrame(w) {
+      inFlight = true;
+      const request = { pos, target, near, compare, w, h: Math.round(w * 9 / 16), quality: w > previewWidth ? 88 : 72 };
+      const start = performance.now();
+      let nextUrl;
+      try {
+        const response = await post("render", request);
+        if (request.compare !== compare) return;
+        nextUrl = URL.createObjectURL(await response.blob());
+        const nextImage = new Image();
+        nextImage.src = nextUrl;
+        await nextImage.decode();
+        if (request.compare !== compare) return;
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        imageUrl = nextUrl;
+        image.src = imageUrl;
+        image.alt = request.compare ? "Left, after pruning. Right, after removal before pruning." : "Scene after pruning";
+        view.dataset.compare = String(request.compare);
+        displayed = request;
+        $("loading").hidden = true;
+        status.dataset.error = "false";
+        status.textContent = `${w} × ${request.h}${request.compare ? " per view" : ""} · ${Math.round(performance.now() - start)} ms`;
+      } catch (error) {
+        status.dataset.error = "true";
+        status.textContent = `Render failed (${error.message})`;
+        if (!displayed) $("loading").textContent = "Unable to render the scene.";
+      } finally {
+        if (nextUrl && nextUrl !== imageUrl) URL.revokeObjectURL(nextUrl);
+        inFlight = false;
+      }
+    }
+
+    function renderLoop(now) {
+      if (!inFlight && dirty) {
+        dirty = false;
+        requestFrame(previewWidth);
+      } else if (!inFlight && !sharpened && now - lastChange > 220) {
+        sharpened = true;
+        requestFrame(Number($("resolution").value));
+      }
+      requestAnimationFrame(renderLoop);
+    }
+
+    function cameraBasis() {
+      const forward = unit(sub(target, pos));
+      let right = cross(forward, up);
+      if (length(right) < 1e-6) right = cross(forward, Math.abs(forward[0]) > 0.9 ? [0, 0, 1] : [1, 0, 0]);
+      right = unit(right);
+      return { forward, right, cameraUp: cross(right, forward) };
+    }
+
+    function frameRect(frame) {
+      const box = view.getBoundingClientRect();
+      const totalWidth = frame.w * (frame.compare ? 2 : 1);
+      const ratio = Math.min(box.width / totalWidth, box.height / frame.h);
+      return {
+        left: box.left + (box.width - totalWidth * ratio) / 2,
+        top: box.top + (box.height - frame.h * ratio) / 2,
+        ratio, totalWidth,
+      };
+    }
+
+    function orbit(dx, dy) {
+      let offset = rotate(sub(pos, target), up, -dx * 0.006);
+      const yawRight = cross(unit(scale(offset, -1)), up);
+      const pitched = rotate(offset, length(yawRight) < 1e-6 ? cameraBasis().right : unit(yawRight), -dy * 0.006);
+      if (Math.abs(dot(unit(pitched), up)) < Math.cos(0.05)) offset = pitched;
+      pos = add(target, offset);
+      changed();
+    }
+
+    function translate(delta) {
+      pos = add(pos, delta);
+      target = add(target, delta);
+      changed();
+    }
+
+    function pan(dx, dy) {
+      const { right, cameraUp } = cameraBasis();
+      const width = displayed ? displayed.w * frameRect(displayed).ratio : view.clientWidth;
+      const gain = length(sub(pos, target)) / (info.focal_over_w * width);
+      translate(add(scale(right, -dx * gain), scale(cameraUp, dy * gain)));
+    }
+
+    function zoom(delta) {
+      const offset = sub(pos, target);
+      const distance = Math.max(0.03, length(offset) * Math.exp(delta * 0.0012));
+      if (distance === 0.03 && delta < 0) {
+        translate(scale(unit(offset), -info.extent * 0.004));
+      } else {
+        pos = add(target, scale(unit(offset), distance));
+        changed();
+      }
+    }
+
+    const pointers = new Map();
+    view.addEventListener("contextmenu", event => event.preventDefault());
+    view.addEventListener("pointerdown", event => {
+      if (!info || pointers.size >= 2) return;
+      view.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, {
+        x: event.clientX, y: event.clientY,
+        pan: event.button === 1 || event.button === 2 || event.shiftKey || dragMode === "pan",
+      });
+      view.classList.add("dragging");
+    });
+    view.addEventListener("pointermove", event => {
+      const pointer = pointers.get(event.pointerId);
+      if (!pointer) return;
+      const { clientX: x, clientY: y } = event;
+      const dx = x - pointer.x, dy = y - pointer.y;
+      if (pointers.size === 2 && event.pointerType === "touch") {
+        const other = [...pointers.values()].find(p => p !== pointer);
+        const before = Math.hypot(pointer.x - other.x, pointer.y - other.y);
+        const after = Math.hypot(x - other.x, y - other.y);
+        pan(dx / 2, dy / 2);
+        if (before > 0 && after > 0) zoom(Math.log(before / after) / 0.0012);
+      } else if (pointer.pan || event.shiftKey) {
+        pan(dx, dy);
+      } else {
+        orbit(dx, dy);
+      }
+      pointer.x = x;
+      pointer.y = y;
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      view.addEventListener(type, event => {
+        pointers.delete(event.pointerId);
+        if (!pointers.size) view.classList.remove("dragging");
+      });
+    }
+    view.addEventListener("wheel", event => {
+      if (!info) return;
+      event.preventDefault();
+      const unitScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.clientHeight : 1;
+      zoom(event.deltaY * unitScale);
+    }, { passive: false });
+
+    window.addEventListener("keydown", event => {
+      if (!info || event.target.matches("input, select") || event.metaKey || event.ctrlKey || event.altKey) return;
+      const { forward, right, cameraUp } = cameraBasis();
+      const direction = {
+        w: forward, s: scale(forward, -1), d: right, a: scale(right, -1),
+        e: cameraUp, q: scale(cameraUp, -1),
+      }[event.key.toLowerCase()];
+      if (!direction) return;
+      event.preventDefault();
+      translate(scale(direction, info.extent * 0.006));
+    });
+
+    function notify(message) {
+      $("notice").textContent = message;
+      $("notice").hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => { $("notice").hidden = true; }, 1800);
+    }
+
+    async function pick(camera, x, y, removed = false, quiet = false) {
+      const version = poseVersion;
+      try {
+        const response = await post("pick", { ...camera, x, y, removed });
+        const { point } = await response.json();
+        if (version !== poseVersion) return;
+        if (point && length(sub(point, pos)) >= 1e-6) {
+          target = point;
+          changed();
+          if (!quiet) notify("Pivot set");
+        } else if (!quiet) {
+          notify("No surface at that point");
+        }
+      } catch (error) {
+        if (!quiet) notify(`Could not set the pivot (${error.message})`);
+      }
+    }
+
+    view.addEventListener("dblclick", event => {
+      if (!displayed) return;
+      const rect = frameRect(displayed);
+      const x = (event.clientX - rect.left) / rect.ratio;
+      const y = (event.clientY - rect.top) / rect.ratio;
+      if (x < 0 || x >= rect.totalWidth || y < 0 || y >= displayed.h) return;
+      pick(displayed, x % displayed.w, y, x >= displayed.w);
+    });
+
+    function gotoCapture() {
+      const capture = info.captures[Number($("capture").value)];
+      $("capture-name").textContent = capture.name;
+      pos = capture.pos;
+      target = add(pos, capture.forward);
+      changed();
+      const w = previewWidth, h = Math.round(w * 9 / 16);
+      pick({ pos, target, near, w, h }, w / 2, h / 2, false, true);
+    }
+
+    $("remove-object").addEventListener("click", event => {
+      compare = !compare;
+      event.currentTarget.setAttribute("aria-pressed", String(compare));
+      changed(false);
+    });
+    document.querySelectorAll("[data-drag]").forEach(button => button.addEventListener("click", () => {
+      dragMode = button.dataset.drag;
+      document.querySelectorAll("[data-drag]").forEach(control => {
+        control.setAttribute("aria-pressed", String(control === button));
+      });
+    }));
+    $("resolution").addEventListener("change", () => { sharpened = false; });
+    $("capture").addEventListener("input", gotoCapture);
+    $("reset").addEventListener("click", gotoCapture);
+    $("near").addEventListener("input", event => {
+      if (!info) return;
+      near = (Number(event.target.value) / 100) ** 2 * info.extent * 0.25;
+      $("near-value").textContent = near ? near.toFixed(2) : "Off";
+      changed();
+    });
+
+    async function start() {
+      const response = await fetch("api/info");
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      info = await response.json();
+      up = info.up;
+      $("object").textContent = `Object ${info.object_id}`;
+      $("run").textContent = info.run;
+      $("capture").max = info.captures.length - 1;
+      $("capture").value = info.initial_capture ?? 0;
+      for (const id of ["remove-object", "capture", "reset"]) $(id).disabled = false;
+      gotoCapture();
+      requestAnimationFrame(renderLoop);
+    }
+
+    start().catch(error => { $("loading").textContent = `Could not connect to FoamViz (${error.message})`; });
+  </script>
+</body>
+</html>

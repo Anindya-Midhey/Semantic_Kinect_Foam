@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FoamViz — Semantic Foam viewer</title>
+<style>
+:root {
+  --bg: #0d1117; --panel: #151b23; --panel-2: #1c232d; --line: #2a323d;
+  --text: #e6edf3; --dim: #8b98a5; --accent: #4fc3f7; --accent-2: #ffb454;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+}
+header {
+  display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap;
+}
+header h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.2px; }
+header h1 span { color: var(--accent); }
+header .spacer { flex: 1; }
+.meta, .dim { color: var(--dim); font-size: 12px; }
+select, button {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.active { border-color: var(--accent); color: var(--accent); }
+.group { display: flex; align-items: center; gap: 4px; }
+.group > span { color: var(--dim); font-size: 12px; margin-right: 2px; }
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.panel-title {
+  display: flex; align-items: center; gap: 10px; padding: 7px 12px;
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px;
+  color: var(--dim); background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0;
+}
+.panel-title .dim { text-transform: none; letter-spacing: 0; font-weight: 400; }
+#viewport {
+  position: relative; flex: 1; min-height: 0; background: #000;
+  cursor: grab; user-select: none; touch-action: none;
+}
+#viewport.dragging { cursor: grabbing; }
+#viewport.picking { cursor: crosshair; }
+#frame { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.hud {
+  position: absolute; left: 10px; bottom: 10px; padding: 6px 9px; border-radius: 6px;
+  background: rgba(13,17,23,.78); border: 1px solid var(--line);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); pointer-events: none;
+}
+.hud b { color: var(--text); font-weight: 500; }
+.toast {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  padding: 6px 12px; border-radius: 6px; background: rgba(21,27,35,.92);
+  border: 1px solid var(--accent); color: var(--text); font-size: 12px;
+  opacity: 0; transition: opacity .25s; pointer-events: none;
+}
+.toast.show { opacity: 1; }
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px;
+  background: var(--panel); border-top: 1px solid var(--line); flex-shrink: 0;
+}
+.controls label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+.controls input[type=range] { accent-color: var(--accent); width: 140px; }
+.hint { color: var(--dim); font-size: 11px; }
+.chip { color: var(--accent-2); font-weight: 600; }
+kbd {
+  font: 10px ui-monospace, monospace; padding: 0 4px; border: 1px solid var(--line);
+  border-radius: 3px; background: var(--panel-2); color: var(--text);
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Foam<span>Viz</span></h1>
+  <div class="meta" id="meta">loading model…</div>
+  <div class="spacer"></div>
+  <div class="group" id="modes">
+    <span>show</span>
+    <button data-mode="rgb" class="active">RGB</button>
+    <button data-mode="seg">Segmentation</button>
+    <button data-mode="sbs">Side by side</button>
+  </div>
+  <div class="group">
+    <span>sharp render</span>
+    <select id="quality">
+      <option value="960">960×540</option>
+      <option value="1920">1920×1080</option>
+    </select>
+  </div>
+</header>
+
+<main>
+  <div class="panel-title">
+    Live render <span class="dim">every frame is the trained model rendered on the GPU from your viewpoint</span>
+  </div>
+  <div id="viewport">
+    <img id="frame" alt="" />
+    <div class="hud" id="hud">connecting…</div>
+    <div class="toast" id="toast"></div>
+  </div>
+  <div class="controls">
+    <div class="group">
+      <span>drag</span>
+      <button class="drag active" data-drag="orbit" title="left-drag orbits around the pivot">orbit</button>
+      <button class="drag" data-drag="pan" title="left-drag pans">pan</button>
+    </div>
+    <label title="jump to a camera position from the original capture">
+      capture view <input type="range" id="capture" min="0" max="0" value="0" /> <span id="capture-name">—</span>
+    </label>
+    <button id="reset" title="back to the selected capture view">reset view</button>
+    <label title="hide anything closer than this to the camera (cuts away floaters in front of you)">
+      near clip <input type="range" id="near" min="0" max="100" value="0" /> <span id="near-val">off</span>
+    </label>
+    <button id="isolate" title="then click an object to show only it">isolate object…</button>
+    <button id="clear-iso" title="show all objects again" disabled>show all</button>
+    <span class="hint">
+      right-drag or <kbd>shift</kbd>-drag pans · scroll zooms · double-click sets the pivot ·
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Q</kbd><kbd>E</kbd> fly
+    </span>
+  </div>
+</main>
+
+<script>
+// ------------------------------------------------------------------ vec3
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const mul = (a, s) => a.map(v => v * s);
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => mul(a, 1 / (len(a) || 1));
+// Rodrigues rotation of v around unit axis k
+const rot = (v, k, t) => add(add(mul(v, Math.cos(t)), mul(cross(k, v), Math.sin(t))),
+                             mul(k, dot(k, v) * (1 - Math.cos(t))));
+
+// ------------------------------------------------------------------ state
+const $ = id => document.getElementById(id);
+const view = $("viewport"), img = $("frame"), hud = $("hud");
+let info = null, up = [0, -1, 0];
+let pos = [0, 0, 0], target = [0, 0, 1];
+let mode = "rgb", dragMode = "orbit", isoCls = -1, picking = false, near = 0;
+const FAST = [480, 270];                 // resolution while moving
+let dirty = true, inFlight = false, lastMove = 0, sharpDone = false, lastMs = 0, lastRes = "";
+
+function camBasis() {
+  const fwd = norm(sub(target, pos));
+  let right = cross(fwd, up);
+  if (len(right) < 1e-6) right = cross(fwd, [1, 0, 0]);
+  right = norm(right);
+  const down = cross(fwd, right);
+  return { fwd, right, camUp: mul(down, -1) };
+}
+function changed() { dirty = true; sharpDone = false; lastMove = performance.now(); }
+
+// ------------------------------------------------------------------ rendering
+function sharpSize() { const w = +$("quality").value; return [w, Math.round(w * 9 / 16)]; }
+
+async function requestFrame(size) {
+  inFlight = true;
+  const t0 = performance.now();
+  try {
+    const r = await fetch("api/render", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pos, target, w: size[0], h: size[1], mode, cls: isoCls, near,
+                             quality: size[0] > FAST[0] ? 88 : 70 }),
+    });
+    if (!r.ok) throw new Error(r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    img.onload = () => URL.revokeObjectURL(url);
+    img.src = url;
+    lastMs = performance.now() - t0;
+    lastRes = `${size[0]}×${size[1]}`;
+  } catch (e) {
+    hud.innerHTML = `<b>render failed</b> (${e.message}); is the server still running?`;
+    inFlight = false; return;
+  }
+  inFlight = false;
+  drawHud();
+}
+
+function loop() {
+  const now = performance.now();
+  if (!inFlight) {
+    if (dirty) { dirty = false; requestFrame(FAST); }
+    else if (!sharpDone && now - lastMove > 220) { sharpDone = true; requestFrame(sharpSize()); }
+  }
+  requestAnimationFrame(loop);
+}
+
+function drawHud() {
+  const d = len(sub(pos, target));
+  hud.innerHTML =
+    `<b>${lastRes}</b> · ${lastMs.toFixed(0)} ms round trip<br>` +
+    `pivot distance <b>${d.toFixed(2)}</b> · near clip <b>${near ? near.toFixed(2) : "off"}</b>` +
+    (isoCls >= 0 ? `<br>isolated <span class="chip">class ${isoCls}</span>` : "");
+}
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+// ------------------------------------------------------------------ picking
+// Map a click to pixel coords of one panel in the sharp-size image (object-fit: contain).
+function clickToPixel(ev) {
+  const [w, h] = sharpSize();
+  const panels = mode === "sbs" ? 2 : 1;
+  const r = view.getBoundingClientRect();
+  const s = Math.min(r.width / (w * panels), r.height / h);
+  const ox = (r.width - w * panels * s) / 2, oy = (r.height - h * s) / 2;
+  let x = (ev.clientX - r.left - ox) / s, y = (ev.clientY - r.top - oy) / s;
+  if (x < 0 || y < 0 || x >= w * panels || y >= h) return null;
+  return { x: x % w, y, w, h };
+}
+async function pick(px) {
+  const r = await fetch("api/pick", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pos, target, near, ...px }),
+  });
+  return r.json();
+}
+
+// ------------------------------------------------------------------ camera moves
+function orbit(dx, dy) {
+  let v = sub(pos, target);
+  v = rot(v, norm(up), -dx * 0.006);
+  const { right } = camBasis();
+  const v2 = rot(v, right, -dy * 0.006);
+  const ang = Math.acos(Math.max(-1, Math.min(1, dot(norm(v2), norm(up)))));
+  if (ang > 0.05 && ang < Math.PI - 0.05) v = v2;      // don't flip over the poles
+  pos = add(target, v); changed();
+}
+function pan(dx, dy) {
+  const { right, camUp } = camBasis();
+  const r = view.getBoundingClientRect();
+  const f = (info?.focal_over_w || 0.48) * r.width;     // pixels per unit at distance 1
+  const k = len(sub(pos, target)) / f;
+  const delta = add(mul(right, -dx * k), mul(camUp, dy * k));
+  pos = add(pos, delta); target = add(target, delta); changed();
+}
+function zoom(deltaY) {
+  const v = sub(pos, target);
+  const d = len(v), nd = Math.max(0.03, d * Math.exp(deltaY * 0.0012));
+  if (nd === 0.03 && deltaY < 0) {                      // at the pivot: keep flying forward
+    const step = mul(norm(sub(target, pos)), (info?.scene.extent || 10) * 0.004);
+    pos = add(pos, step); target = add(target, step);
+  } else pos = add(target, mul(norm(v), nd));
+  changed();
+}
+function fly(key) {
+  const { fwd, right, camUp } = camBasis();
+  const s = (info?.scene.extent || 10) * 0.006;
+  const dir = { w: fwd, s: mul(fwd, -1), d: right, a: mul(right, -1), e: camUp, q: mul(camUp, -1) }[key];
+  if (!dir) return false;
+  const step = mul(dir, s);
+  pos = add(pos, step); target = add(target, step); changed();
+  return true;
+}
+
+// ------------------------------------------------------------------ input
+let drag = null;
+view.addEventListener("contextmenu", e => e.preventDefault());
+view.addEventListener("pointerdown", e => {
+  if (picking) return;
+  view.setPointerCapture(e.pointerId);
+  const panning = e.button === 2 || e.button === 1 || e.shiftKey || dragMode === "pan";
+  drag = { x: e.clientX, y: e.clientY, panning };
+  view.classList.add("dragging");
+});
+view.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  (drag.panning || e.shiftKey) ? pan(dx, dy) : orbit(dx, dy);
+});
+const endDrag = () => { drag = null; view.classList.remove("dragging"); };
+view.addEventListener("pointerup", endDrag);
+view.addEventListener("pointercancel", endDrag);
+view.addEventListener("wheel", e => { e.preventDefault(); zoom(e.deltaY); }, { passive: false });
+
+view.addEventListener("dblclick", async e => {
+  const px = clickToPixel(e); if (!px) return;
+  const res = await pick(px);
+  if (!res.hit) return toast("nothing there to pivot on");
+  target = res.point; changed();
+  toast(`pivot set (class ${res.cls}, ${res.depth.toFixed(2)} away)`);
+});
+view.addEventListener("click", async e => {
+  if (!picking) return;
+  const px = clickToPixel(e); if (!px) return;
+  const res = await pick(px);
+  picking = false; view.classList.remove("picking"); $("isolate").classList.remove("active");
+  if (!res.hit) return toast("missed; try clicking on an object");
+  isoCls = res.cls; $("clear-iso").disabled = false; changed();
+  toast(`isolated class ${isoCls}; orbit to inspect it from all sides`);
+});
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (fly(e.key.toLowerCase())) e.preventDefault();
+});
+
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#modes button").forEach(x => x.classList.toggle("active", x === b));
+  mode = b.dataset.mode; changed();
+});
+document.querySelectorAll("button.drag").forEach(b => b.onclick = () => {
+  document.querySelectorAll("button.drag").forEach(x => x.classList.toggle("active", x === b));
+  dragMode = b.dataset.drag;
+});
+$("quality").onchange = () => { sharpDone = false; lastMove = 0; };
+$("isolate").onclick = () => {
+  picking = !picking;
+  view.classList.toggle("picking", picking); $("isolate").classList.toggle("active", picking);
+  if (picking) toast("click an object in the view");
+};
+$("clear-iso").onclick = () => { isoCls = -1; $("clear-iso").disabled = true; changed(); };
+$("near").oninput = () => {
+  const t = +$("near").value / 100;                    // quadratic: fine control near zero
+  near = t * t * (info?.scene.extent || 10) * 0.25;
+  $("near-val").textContent = near ? near.toFixed(2) : "off";
+  changed();
+};
+
+async function gotoCapture(i) {
+  const c = info.captures[i];
+  $("capture-name").textContent = c.name;
+  pos = c.pos.slice(); target = add(pos, c.forward); changed();
+  // put the pivot on the surface the capture camera looks at
+  const [w, h] = sharpSize();
+  const res = await pick({ x: w / 2, y: h / 2, w, h });
+  if (res.hit) { target = res.point; changed(); }
+}
+$("capture").oninput = () => gotoCapture(+$("capture").value);
+$("reset").onclick = () => gotoCapture(+$("capture").value);
+
+// ------------------------------------------------------------------ boot
+(async () => {
+  info = await (await fetch("api/info")).json();
+  up = info.up;
+  $("meta").textContent = `${info.run.split("/").pop()} · ${(info.num_points / 1e6).toFixed(2)}M foam cells`;
+  $("capture").max = info.captures.length - 1;
+  await gotoCapture(0);
+  requestAnimationFrame(loop);
+})().catch(e => { hud.innerHTML = `<b>could not reach the server</b> (${e.message})`; });
+</script>
+</body>
+</html>
