@@ -1,6 +1,6 @@
 # Semantic Kinect Foam
 
-I used an Azure Kinect DK to record a room and built a 3D model of it with Semantic Foam. The model divides the room into small regions called Voronoi cells. It learns what these cells look like and uses them to tell objects apart. [Original Semantic Foam paper](https://openaccess.thecvf.com/content/CVPR2026/html/Sharafeldin_Semantic_Foam_Unifying_Spatial_and_Semantic_Scene_Decomposition_CVPR_2026_paper.html)
+I used an Azure Kinect DK to record a room and built a 3D model of it with Semantic Foam. The model divides the room into small regions called Voronoi cells. It learns what these cells look like and uses them to tell objects apart. [Original Semantic Foam paper]([https://openaccess.thecvf.com/content/CVPR2026/html/Sharafeldin_Semantic_Foam_Unifying_Spatial_and_Semantic_Scene_Decomposition_CVPR_2026_paper.html](https://semanticfoam.github.io/))
 
 When I removed an object from the model, I could still see a dark mark where it had been. I added a repair step that uses nearby cells to fill this mark. I also made a tool that lets me click a spot and place a copy of an object there.
 
